@@ -82,10 +82,10 @@ func main() {
 		t, err := winsetup.Discover(r, host)
 		switch {
 		case errors.Is(err, winsetup.ErrNotShared):
-			box("The print PC "+host+" is running the print bridge, but the Sharp printer is not shared there.\n\nOn that PC open Printer properties > Sharing, tick \"Share this printer\", then try again.", mbOK|iconWarning)
+			box("The Sharp printer is not shared on "+host+".\n\nOn that PC open Printer properties > Sharing, tick \"Share this printer\", then try again.", mbOK|iconWarning)
 			return
 		case err != nil:
-			if box(winsetup.UnreachableMessage(host)+".\n\nMake sure it is on and running the Sharp print bridge, then click Retry.\nClick Cancel to enter a different PC.", mbRetryCancel|iconWarning) == idRetry {
+			if box(winsetup.UnreachableMessage(host)+".\n\nMake sure it is on and on the same network, then click Retry.\nClick Cancel to enter a different PC.\n\nDetails: "+err.Error(), mbRetryCancel|iconWarning) == idRetry {
 				continue
 			}
 			if host = askHost(r, host); host == "" {

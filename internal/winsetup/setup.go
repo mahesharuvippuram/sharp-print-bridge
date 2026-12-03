@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"sharpbridge/internal/config"
+	"sharpbridge/internal/winprint"
 )
 
 // BridgePort is where the print bridge serves /info.json.
@@ -67,18 +70,45 @@ func Discover(r Runner, host string) (Target, error) {
 	out, err := r.PowerShell(fmt.Sprintf(
 		"Invoke-RestMethod -Uri 'http://%s:%d/info.json' -TimeoutSec 8 | ConvertTo-Json -Compress", host, BridgePort))
 	if err != nil {
-		return Target{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
+		// No answer from the bridge (older version, or not running): ask
+		// Windows on the print PC for its shared printers instead.
+		return discoverShare(r, host, err)
 	}
 	var info struct {
 		ShareName string `json:"share_name"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &info); err != nil {
-		return Target{}, fmt.Errorf("%w: unexpected reply from %s", ErrUnreachable, host)
+		return discoverShare(r, host, fmt.Errorf("unexpected reply from %s", host))
 	}
 	if info.ShareName == "" {
 		return Target{}, ErrNotShared
 	}
 	return Target{Host: host, Share: info.ShareName}, nil
+}
+
+// discoverShare finds the shared Sharp through the print PC's spooler.
+// bridgeErr is reported if that fails too.
+func discoverShare(r Runner, host string, bridgeErr error) (Target, error) {
+	out, err := r.PowerShell(fmt.Sprintf(
+		"Get-Printer -ComputerName '%s' -ErrorAction Stop | Select-Object Name,DriverName,Shared,ShareName | ConvertTo-Json -Compress", host))
+	if err != nil {
+		return Target{}, fmt.Errorf("%w: %v; %v", ErrUnreachable, bridgeErr, err)
+	}
+	list := winprint.ParsePrinters([]byte(out))
+	if len(list) == 0 {
+		return Target{}, fmt.Errorf("%w: %v; no printers listed on %s", ErrUnreachable, bridgeErr, host)
+	}
+	var shared []winprint.WinPrinter
+	for _, p := range list {
+		if p.Shared && p.ShareName != "" {
+			shared = append(shared, p)
+		}
+	}
+	p, err := winprint.ChoosePrinter(shared, config.Config{})
+	if err != nil {
+		return Target{}, fmt.Errorf("%w: %v", ErrNotShared, err)
+	}
+	return Target{Host: host, Share: p.ShareName}, nil
 }
 
 func isReachable(r Runner, t Target) bool {

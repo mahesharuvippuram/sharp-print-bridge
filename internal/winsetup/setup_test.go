@@ -172,3 +172,30 @@ func TestUnreachableMessageNamesHost(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+var noBridge = rule{"Invoke-RestMethod", "", errors.New("The remote server returned an error: (404) Not Found.")}
+
+func TestDiscoverFallsBackToWindowsShares(t *testing.T) {
+	f := &fakeRunner{rules: []rule{noBridge,
+		{"Get-Printer -ComputerName 'printpc'", `[{"Name":"Microsoft Print to PDF","DriverName":"Microsoft Print To PDF","Shared":false,"ShareName":""},{"Name":"SHARP AR-6020D","DriverName":"SHARP AR-6020D SPLC","Shared":true,"ShareName":"SharpOffice"}]`, nil}}}
+	got, err := Discover(f, "printpc")
+	if err != nil || got != target {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestDiscoverFallbackIgnoresUnsharedSharp(t *testing.T) {
+	f := &fakeRunner{rules: []rule{noBridge,
+		{"Get-Printer -ComputerName", `{"Name":"SHARP AR-6020D","DriverName":"SHARP AR-6020D SPLC","Shared":false,"ShareName":""}`, nil}}}
+	if _, err := Discover(f, "printpc"); !errors.Is(err, ErrNotShared) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDiscoverFallbackFailsUnreachable(t *testing.T) {
+	f := &fakeRunner{rules: []rule{noBridge,
+		{"Get-Printer -ComputerName", "", errors.New("The spooler service is not reachable")}}}
+	if _, err := Discover(f, "printpc"); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("got %v", err)
+	}
+}

@@ -3,3 +3,4 @@ dist/
 mac/.build/
 third_party/
 .superpowers/
+.DS_Store
